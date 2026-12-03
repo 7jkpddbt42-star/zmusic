@@ -730,6 +730,7 @@ private fun MusicBoxApp(
                                     songs.getOrNull(index)?.let(libraryVm::recordPlayed)
                                 },
                                 onOpenSearch = { tab = MainTab.SEARCH },
+                                onOpenMine = { tab = MainTab.MINE },
                                 modifier = Modifier,
                                 scrollState = homeScroll,
                                 animateEntrance = !homeEntranceDone,
