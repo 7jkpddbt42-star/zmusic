@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
 import com.musicbox.app.data.AppLog
 import com.musicbox.app.data.NetEaseSession
+import com.musicbox.app.model.AlbumSummary
 import com.musicbox.app.model.PlaylistSummary
 import com.musicbox.app.model.Song
 import com.musicbox.app.source.SourceError
@@ -29,8 +30,28 @@ interface PersonalApi {
 
     suspend fun playlistSongs(playlistId: Long): Result<List<Song>>
 
+    /** 新碟上架（公开接口，游客态也可用）。 */
+    suspend fun newAlbums(limit: Int = NEW_ALBUM_LIMIT): Result<List<AlbumSummary>>
+
+    /** 推荐歌单（公开接口，游客态也可用）。 */
+    suspend fun recommendPlaylists(
+        limit: Int = RECOMMEND_PLAYLIST_LIMIT,
+    ): Result<List<PlaylistSummary>>
+
+    /** 排行榜（飙升榜、新歌榜等，每项同时是一个歌单 id）。 */
+    suspend fun toplists(limit: Int = TOPLIST_LIMIT): Result<List<PlaylistSummary>>
+
+    /** 专辑曲目：点开「新碟上架」卡片后用于展示曲目列表。 */
+    suspend fun albumSongs(albumId: Long): Result<List<Song>>
+
     /** 喜欢 / 取消喜欢，写入账号的「我喜欢的音乐」。 */
     suspend fun likeSong(trackId: Long, like: Boolean, userId: Long): Result<Unit>
+
+    companion object {
+        const val NEW_ALBUM_LIMIT = 10
+        const val RECOMMEND_PLAYLIST_LIMIT = 10
+        const val TOPLIST_LIMIT = 10
+    }
 }
 
 class NetEasePersonalApi(
@@ -103,6 +124,73 @@ class NetEasePersonalApi(
         }
     }
 
+    override suspend fun newAlbums(limit: Int): Result<List<AlbumSummary>> = call(
+        label = "newAlbums",
+        uri = NEW_ALBUM_URI,
+        payload = mapOf("limit" to limit, "offset" to 0),
+    ) { body ->
+        val dto = gson.fromJson(body, NewAlbumRespDto::class.java)
+            ?: throw SourceError.Parse("响应为空", null)
+        if (dto.code != 200) throw SourceError.Api(dto.code, null)
+        dto.albums.orEmpty().filter { it.id > 0 }.map { it.toSummary() }
+    }
+
+    override suspend fun recommendPlaylists(limit: Int): Result<List<PlaylistSummary>> = call(
+        label = "recommendPlaylists",
+        uri = RECOMMEND_PLAYLIST_URI,
+        payload = mapOf("limit" to limit),
+    ) { body ->
+        val dto = gson.fromJson(body, RecommendPlaylistRespDto::class.java)
+            ?: throw SourceError.Parse("响应为空", null)
+        if (dto.code != 200) throw SourceError.Api(dto.code, null)
+        dto.result.orEmpty().filter { it.id > 0 }.map { it.toSummary() }
+    }
+
+    override suspend fun toplists(limit: Int): Result<List<PlaylistSummary>> = call(
+        label = "toplists",
+        uri = TOPLIST_URI,
+    ) { body ->
+        val dto = gson.fromJson(body, ToplistRespDto::class.java)
+            ?: throw SourceError.Parse("响应为空", null)
+        if (dto.code != 200) throw SourceError.Api(dto.code, null)
+        dto.list.orEmpty().filter { it.id > 0 }.take(limit).map { it.toSummary() }
+    }
+
+    /**
+     * 专辑曲目。eapi 的 /api/album 实测返回 404，明文 `/api/v1/album/{id}` 可用，
+     * 因此这条单独走 GET；其余接口仍走统一的 eapi 封装。
+     */
+    override suspend fun albumSongs(albumId: Long): Result<List<Song>> {
+        if (albumId <= 0) return Result.failure(SourceError.Parse("缺少专辑 id", null))
+        return withContext(Dispatchers.IO) {
+            try {
+                val s = session()
+                val header = NetEaseHeader.build(deviceId, s.csrf)
+                val response = transport.get(
+                    ALBUM_DETAIL_BASE + albumId,
+                    mapOf(
+                        "User-Agent" to NetEaseHeader.UA,
+                        "Cookie" to NetEaseHeader.cookieHeader(header, s.musicU),
+                        "Referer" to "https://music.163.com",
+                    ),
+                )
+                val dto = gson.fromJson(response.body, AlbumDetailRespDto::class.java)
+                    ?: throw SourceError.Parse("响应为空", null)
+                if (dto.code != 200) throw SourceError.Api(dto.code, null)
+                Result.success(dto.songs.orEmpty().map { it.toSong(PROVIDER_ID) })
+            } catch (e: SourceError) {
+                appLog?.log("netease", "albumSongs 失败 code=${(e as? SourceError.Api)?.code ?: "-"}", e)
+                Result.failure(e)
+            } catch (e: JsonSyntaxException) {
+                appLog?.log("netease", "albumSongs 响应解析失败", e)
+                Result.failure(SourceError.Parse("响应不是合法 JSON", e))
+            } catch (e: IOException) {
+                appLog?.log("netease", "albumSongs 网络异常", e)
+                Result.failure(SourceError.Network(e))
+            }
+        }
+    }
+
     /**
      * 喜欢 / 取消喜欢。eapi 与网页端 `/api/song/like` 同一套参数：
      * trackId、userid（小写）、like，csrf 放在 body 里，同时在 header 里带 csrf。
@@ -171,6 +259,10 @@ class NetEasePersonalApi(
         const val RADIO_URI = "/api/radio/get"
         const val USER_PLAYLIST_URI = "/api/user/playlist"
         const val PLAYLIST_DETAIL_URI = "/api/v6/playlist/detail"
+        const val NEW_ALBUM_URI = "/api/discovery/newAlbum"
+        const val RECOMMEND_PLAYLIST_URI = "/api/personalized/playlist"
+        const val TOPLIST_URI = "/api/toplist/detail"
+        const val ALBUM_DETAIL_BASE = "https://music.163.com/api/v1/album/"
         const val LIKE_URI = "/api/song/like"
 
         /** 单次 FM 播放队列上限（每次请求只回一首，避免过多次往返）。 */

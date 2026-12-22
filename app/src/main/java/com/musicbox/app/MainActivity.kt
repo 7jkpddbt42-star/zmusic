@@ -110,6 +110,7 @@ import com.musicbox.app.ui.components.MusicIcons
 import com.musicbox.app.ui.components.player.DownloadAction
 import com.musicbox.app.ui.components.player.LocalPlayerBackgroundBlur
 import com.musicbox.app.ui.home.AllPlaylistsScreen
+import com.musicbox.app.ui.home.HomeMenuScreen
 import com.musicbox.app.ui.home.HomeScreen
 import com.musicbox.app.ui.home.HomeViewModel
 import com.musicbox.app.ui.home.PlaylistDetailScreen
@@ -342,6 +343,7 @@ private fun MusicBoxApp(
     val desktopLyricEnabled by container.settings.desktopLyricEnabled.collectAsStateWithLifecycle()
     val desktopLyricFontSp by container.settings.desktopLyricFontSp.collectAsStateWithLifecycle()
     val desktopLyricColorArgb by container.settings.desktopLyricColorArgb.collectAsStateWithLifecycle()
+    val homeHistoryVisible by container.settings.homeHistoryVisible.collectAsStateWithLifecycle()
     val backgroundSpec by container.settings.backgroundSpec.collectAsStateWithLifecycle()
     val backgroundBlurPref by container.settings.backgroundBlur.collectAsStateWithLifecycle()
     val session by container.sessionStore.session.collectAsStateWithLifecycle()
@@ -478,6 +480,7 @@ private fun MusicBoxApp(
     var showHistory by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var showPlaylists by remember { mutableStateOf(false) }
+    var showHomeMenu by remember { mutableStateOf(false) }
 
     // 从通知栏 / 锁屏媒体卡片进入 → 直接展开播放页
     val openPlayerRequest by openPlayerRequests.collectAsStateWithLifecycle()
@@ -717,20 +720,28 @@ private fun MusicBoxApp(
                                 state = homeState,
                                 session = session,
                                 history = history.map { it.song },
+                                historyVisible = homeHistoryVisible,
+                                searchHistory = searchHistoryEntries,
                                 fmLoading = fmLoading,
                                 nowPlayingSongId = playState.currentSongId,
-                                onLogin = { showLogin = true },
+                                onOpenMenu = { showHomeMenu = true },
                                 onRefresh = homeVm::refresh,
                                 onPlayFm = homeVm::playFm,
                                 onOpenTarget = homeVm::openDetail,
                                 onOpenPlaylists = { showPlaylists = true },
                                 onOpenHistory = { showHistory = true },
+                                onToggleHistoryVisible = {
+                                    container.settings.setHomeHistoryVisible(!homeHistoryVisible)
+                                },
                                 onPlayList = { songs, index ->
                                     playerVm.play(songs, index)
                                     songs.getOrNull(index)?.let(libraryVm::recordPlayed)
                                 },
-                                onOpenSearch = { tab = MainTab.SEARCH },
-                                onOpenMine = { tab = MainTab.MINE },
+                                onSubmitSearch = { keyword ->
+                                    searchVm.quickSearch(keyword)
+                                    tab = MainTab.SEARCH
+                                },
+                                onLogin = { showLogin = true },
                                 modifier = Modifier,
                                 scrollState = homeScroll,
                                 animateEntrance = !homeEntranceDone,
@@ -1200,6 +1211,72 @@ private fun MusicBoxApp(
             sleepTimerLabel = sleepTimerLabel,
             onSleepTimer = playerVm::setSleepTimer,
         )
+    }
+
+    // 首页左上角菜单（Melodia 式全屏菜单页）：盖在底栏与迷你条之上
+    AnimatedVisibility(visible = showHomeMenu, enter = OverlayEnter, exit = OverlayExit) {
+        BackHandler { showHomeMenu = false }
+        GlassOverlay(
+            background = backgroundSpec,
+            artworkUrl = playState.artworkUrl,
+        ) { overlayModifier ->
+            HomeMenuScreen(
+                isLoggedIn = session.isLoggedIn,
+                onBack = { showHomeMenu = false },
+                onOpenLiked = {
+                    showHomeMenu = false
+                    if (session.isLoggedIn) {
+                        homeVm.openDetail(
+                            PlaylistTarget(
+                                title = "我喜欢的音乐",
+                                coverUrl = homeState.liked?.coverUrl,
+                                subtitle = homeState.liked?.let { "${it.trackCount} 首 · 网易云同步" }
+                                    ?: "网易云同步",
+                                playlistId = homeState.liked?.id,
+                                isLiked = true,
+                            ),
+                        )
+                    } else {
+                        showLogin = true
+                    }
+                },
+                onOpenHistory = {
+                    showHomeMenu = false
+                    showHistory = true
+                },
+                onOpenDownloads = {
+                    showHomeMenu = false
+                    showDownloads = true
+                },
+                onOpenPlaylists = {
+                    showHomeMenu = false
+                    if (session.isLoggedIn) showPlaylists = true else showLogin = true
+                },
+                onOpenDaily = {
+                    showHomeMenu = false
+                    homeVm.openDetail(
+                        PlaylistTarget(
+                            title = "每日推荐",
+                            coverUrl = homeState.daily.firstOrNull()?.coverUrl,
+                            subtitle = "${homeState.daily.size} 首",
+                        ),
+                    )
+                },
+                onOpenFm = {
+                    showHomeMenu = false
+                    homeVm.playFm()
+                },
+                onOpenSettings = {
+                    showHomeMenu = false
+                    showSettings = true
+                },
+                onLogin = {
+                    showHomeMenu = false
+                    showLogin = true
+                },
+                modifier = overlayModifier,
+            )
+        }
     }
 
     AnimatedVisibility(visible = showLogin, enter = OverlayEnter, exit = OverlayExit) {

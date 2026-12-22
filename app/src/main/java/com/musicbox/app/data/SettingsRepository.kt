@@ -126,6 +126,11 @@ class SettingsRepository(private val store: KeyValueStore) {
     )
     val desktopLyricColorArgb: StateFlow<Int> = _desktopLyricColorArgb.asStateFlow()
 
+    /** 首页「最近播放」区块是否展开（眼睛按钮切换），默认展开。 */
+    private val _homeHistoryVisible =
+        MutableStateFlow(store.getBoolean(KEY_HOME_HISTORY_VISIBLE, true))
+    val homeHistoryVisible: StateFlow<Boolean> = _homeHistoryVisible.asStateFlow()
+
     fun setShowTranslation(value: Boolean) {
         store.putBoolean(KEY_TRANSLATION, value)
         _showTranslation.value = value
@@ -309,6 +314,11 @@ class SettingsRepository(private val store: KeyValueStore) {
         _desktopLyricColorArgb.value = argb
     }
 
+    fun setHomeHistoryVisible(value: Boolean) {
+        store.putBoolean(KEY_HOME_HISTORY_VISIBLE, value)
+        _homeHistoryVisible.value = value
+    }
+
     /** 悬浮窗坐标。未设置过时两值均为 [POSITION_UNSET]，由服务侧给默认位置。 */
     fun desktopLyricPosition(): Pair<Int, Int> =
         store.getInt(KEY_DESKTOP_LYRIC_X, POSITION_UNSET) to
@@ -387,6 +397,7 @@ class SettingsRepository(private val store: KeyValueStore) {
         const val KEY_DESKTOP_LYRIC_COLOR = "desktop_lyric_color_argb"
         const val KEY_DESKTOP_LYRIC_X = "desktop_lyric_x"
         const val KEY_DESKTOP_LYRIC_Y = "desktop_lyric_y"
+        const val KEY_HOME_HISTORY_VISIBLE = "home_history_visible"
 
         /** 桌面歌词默认字号（sp）/ 颜色（白色）/ 坐标未设置哨兵。 */
         const val DEFAULT_DESKTOP_LYRIC_FONT_SP = 20

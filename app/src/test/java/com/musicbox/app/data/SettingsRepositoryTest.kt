@@ -47,6 +47,18 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `home history visibility defaults on and persists`() {
+        val store = InMemoryKeyValueStore()
+        val repo = SettingsRepository(store)
+        assertEquals(true, repo.homeHistoryVisible.value)
+
+        repo.setHomeHistoryVisible(false)
+
+        val reopened = SettingsRepository(store)
+        assertEquals(false, reopened.homeHistoryVisible.value)
+    }
+
+    @Test
     fun `theme spec defaults match theme spec`() {
         val repo = SettingsRepository(InMemoryKeyValueStore())
         val spec = repo.themeSpec.value

@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.musicbox.app.data.LikedStore
 import com.musicbox.app.data.NetEaseSession
 import com.musicbox.app.data.SessionStore
+import com.musicbox.app.model.AlbumSummary
 import com.musicbox.app.model.PlaylistSummary
 import com.musicbox.app.model.Song
 import com.musicbox.app.source.netease.LoginApi
 import com.musicbox.app.source.netease.PersonalApi
 import com.musicbox.app.ui.toUserMessage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +25,12 @@ data class HomeUiState(
     val daily: List<Song> = emptyList(),
     val liked: PlaylistSummary? = null,
     val playlists: List<PlaylistSummary> = emptyList(),
+    /** 新碟上架：公开接口，失败时沿用上一次结果。 */
+    val newAlbums: List<AlbumSummary> = emptyList(),
+    /** 推荐歌单：公开接口，失败时沿用上一次结果。 */
+    val recommendPlaylists: List<PlaylistSummary> = emptyList(),
+    /** 排行榜（飙升榜等，对应 Melodia 的 Other Playlists 区块）。 */
+    val toplists: List<PlaylistSummary> = emptyList(),
     val error: String? = null,
 )
 
@@ -30,7 +38,8 @@ data class HomeUiState(
  * 点开的歌单目标。
  *
  * [playlistId] 为空且 [isLiked] 为 false 时表示每日推荐（直接复用首页已加载的列表）；
- * [isLiked] 为 true 时表示「我喜欢的音乐」，即使还没同步到歌单摘要也会按 uid 重新解析。
+ * [isLiked] 为 true 时表示「我喜欢的音乐」，即使还没同步到歌单摘要也会按 uid 重新解析；
+ * [albumId] 不为空时表示「新碟上架」里的专辑，按专辑取曲目。
  */
 data class PlaylistTarget(
     val title: String,
@@ -38,6 +47,7 @@ data class PlaylistTarget(
     val subtitle: String,
     val playlistId: Long? = null,
     val isLiked: Boolean = false,
+    val albumId: Long? = null,
 )
 
 /** 歌单详情页状态。 */
@@ -157,6 +167,12 @@ class HomeViewModel(
                 }
             }
 
+            // 公开发现数据与个人歌单并行请求：新碟上架 / 推荐歌单失败不拖垮首页主体，
+            // 刷新失败时沿用上一次成功的结果，避免整块内容突然消失。
+            val albumsJob = async { personalApi.newAlbums() }
+            val recommendJob = async { personalApi.recommendPlaylists() }
+            val toplistJob = async { personalApi.toplists() }
+
             var liked: PlaylistSummary? = null
             var playlists: List<PlaylistSummary> = emptyList()
             if (s.isLoggedIn && s.userId > 0) {
@@ -175,11 +191,19 @@ class HomeViewModel(
                     }
             }
 
+            val previous = _state.value
+            val newAlbums = albumsJob.await().getOrNull() ?: previous.newAlbums
+            val recommendPlaylists = recommendJob.await().getOrNull() ?: previous.recommendPlaylists
+            val toplists = toplistJob.await().getOrNull() ?: previous.toplists
+
             _state.value = HomeUiState(
                 loading = false,
                 daily = daily,
                 liked = liked,
                 playlists = playlists,
+                newAlbums = newAlbums,
+                recommendPlaylists = recommendPlaylists,
+                toplists = toplists,
                 error = null,
             )
 
@@ -261,6 +285,11 @@ class HomeViewModel(
 
     fun openDetail(target: PlaylistTarget) {
         lastTarget = target
+        val albumId = target.albumId
+        if (albumId != null) {
+            loadAlbumSongs(target, albumId)
+            return
+        }
         if (target.isLiked) {
             openLikedDetail(target)
             return
@@ -332,6 +361,38 @@ class HomeViewModel(
                 return@launch
             }
             loadPlaylistSongs(target, id, inPlace = true)
+        }
+    }
+
+    /** 新碟上架点开的专辑：取回曲目后复用歌单详情页展示与播放。 */
+    private fun loadAlbumSongs(target: PlaylistTarget, albumId: Long) {
+        _detail.value = PlaylistDetailUiState(
+            title = target.title,
+            coverUrl = target.coverUrl,
+            subtitle = target.subtitle,
+            loading = true,
+        )
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
+            personalApi.albumSongs(albumId)
+                .onSuccess { songs ->
+                    val cleaned = songs.filter { it.id > 0 }.distinctBy { it.id }
+                    _detail.value = PlaylistDetailUiState(
+                        title = target.title,
+                        coverUrl = target.coverUrl ?: cleaned.firstOrNull()?.coverUrl,
+                        subtitle = if (cleaned.isEmpty()) target.subtitle
+                        else "${cleaned.size} 首 · 专辑",
+                        songs = cleaned,
+                    )
+                }
+                .onFailure { e ->
+                    _detail.value = PlaylistDetailUiState(
+                        title = target.title,
+                        coverUrl = target.coverUrl,
+                        subtitle = target.subtitle,
+                        error = e.toUserMessage(),
+                    )
+                }
         }
     }
 
