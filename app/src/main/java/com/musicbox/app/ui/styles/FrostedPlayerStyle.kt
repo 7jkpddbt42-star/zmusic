@@ -102,7 +102,7 @@ fun FrostedPlayerStyle(
                         PlayerArtwork(
                             artworkUrl = state.artworkUrl,
                             onArtworkLoaded = actions.onArtworkLoaded,
-                            modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f),
+                            modifier = Modifier.fillMaxWidth(0.72f).aspectRatio(1f),
                             shape = RoundedCornerShape(24.dp),
                             elevation = 14.dp,
                             onClick = actions.onOpenLyric,

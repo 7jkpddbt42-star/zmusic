@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,7 +111,6 @@ import com.musicbox.app.ui.components.MusicIcons
 import com.musicbox.app.ui.components.player.DownloadAction
 import com.musicbox.app.ui.components.player.LocalPlayerBackgroundBlur
 import com.musicbox.app.ui.home.AllPlaylistsScreen
-import com.musicbox.app.ui.home.HomeMenuScreen
 import com.musicbox.app.ui.home.HomeScreen
 import com.musicbox.app.ui.home.HomeViewModel
 import com.musicbox.app.ui.home.PlaylistDetailScreen
@@ -316,8 +316,7 @@ private fun MusicBoxApp(
     val message by playerVm.message.collectAsStateWithLifecycle()
     val sleepTimerLabel by playerVm.sleepTimerLabel.collectAsStateWithLifecycle()
     val lyricState by lyricVm.state.collectAsStateWithLifecycle()
-    val currentLineText by lyricVm.currentLineText.collectAsStateWithLifecycle()
-    // 播放页歌词预览：原文与译文分两排，迷你条继续用拼接后的 currentLineText
+    // 播放页歌词预览：原文与译文分两排；迷你条只保留歌名/歌手，不再重复歌词
     val currentLineOriginal by lyricVm.currentLineOriginal.collectAsStateWithLifecycle()
     val currentLineTranslation by lyricVm.currentLineTranslation.collectAsStateWithLifecycle()
     val homeState by homeVm.state.collectAsStateWithLifecycle()
@@ -480,7 +479,6 @@ private fun MusicBoxApp(
     var showHistory by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var showPlaylists by remember { mutableStateOf(false) }
-    var showHomeMenu by remember { mutableStateOf(false) }
 
     // 从通知栏 / 锁屏媒体卡片进入 → 直接展开播放页
     val openPlayerRequest by openPlayerRequests.collectAsStateWithLifecycle()
@@ -593,6 +591,34 @@ private fun MusicBoxApp(
     var homeEntranceDone by remember { mutableStateOf(false) }
     var searchEntranceDone by remember { mutableStateOf(false) }
     var mineEntranceDone by remember { mutableStateOf(false) }
+
+    // iOS 26/27 的动态标签栏：向下滚动时收成一枚只留图标的玻璃胶囊，
+    // 向上滚或回到顶部时展开。只改变宽度、保持高度不变，避免底部浮层高度变化
+    // 反过来推动内容区、造成滚动抖动。
+    var tabsCompact by remember { mutableStateOf(false) }
+    LaunchedEffect(tab) {
+        tabsCompact = false
+        var last = when (tab) {
+            MainTab.HOME -> homeScroll.value
+            MainTab.MINE -> mineScroll.value
+            MainTab.SEARCH -> 0
+        }
+        snapshotFlow {
+            when (tab) {
+                MainTab.HOME -> homeScroll.value
+                MainTab.MINE -> mineScroll.value
+                MainTab.SEARCH -> 0
+            }
+        }.collect { value ->
+            val delta = value - last
+            if (delta > 12 && value > 8) {
+                tabsCompact = true
+            } else if (delta < -12 || value <= 4) {
+                tabsCompact = false
+            }
+            last = value
+        }
+    }
 
     // 歌单详情关闭后保留最后一份数据，供退出动画期间继续渲染
     var lastDetail by remember { mutableStateOf<PlaylistDetailUiState?>(null) }
@@ -718,18 +744,11 @@ private fun MusicBoxApp(
                             when (targetTab) {
                             MainTab.HOME -> HomeScreen(
                                 state = homeState,
-                                session = session,
                                 history = history.map { it.song },
                                 historyVisible = homeHistoryVisible,
-                                searchHistory = searchHistoryEntries,
-                                fmLoading = fmLoading,
                                 nowPlayingSongId = playState.currentSongId,
-                                onOpenMenu = { showHomeMenu = true },
                                 onRefresh = homeVm::refresh,
-                                onPlayFm = homeVm::playFm,
                                 onOpenTarget = homeVm::openDetail,
-                                onOpenPlaylists = { showPlaylists = true },
-                                onOpenHistory = { showHistory = true },
                                 onToggleHistoryVisible = {
                                     container.settings.setHomeHistoryVisible(!homeHistoryVisible)
                                 },
@@ -737,11 +756,7 @@ private fun MusicBoxApp(
                                     playerVm.play(songs, index)
                                     songs.getOrNull(index)?.let(libraryVm::recordPlayed)
                                 },
-                                onSubmitSearch = { keyword ->
-                                    searchVm.quickSearch(keyword)
-                                    tab = MainTab.SEARCH
-                                },
-                                onLogin = { showLogin = true },
+                                onOpenSearch = { tab = MainTab.SEARCH },
                                 modifier = Modifier,
                                 scrollState = homeScroll,
                                 animateEntrance = !homeEntranceDone,
@@ -768,6 +783,7 @@ private fun MusicBoxApp(
                                 playlists = homeState.playlists,
                                 listeningSeconds = listeningSeconds,
                                 downloadedCount = downloadedSongs.size,
+                                fmLoading = fmLoading,
                                 onLogin = { showLogin = true },
                                 onLogout = {
                                     container.sessionStore.clear()
@@ -778,6 +794,7 @@ private fun MusicBoxApp(
                                 onOpenDownloads = { showDownloads = true },
                                 onOpenTarget = homeVm::openDetail,
                                 onOpenPlaylists = { showPlaylists = true },
+                                onPlayFm = homeVm::playFm,
                                 modifier = Modifier,
                                 scrollState = mineScroll,
                                 animateEntrance = !mineEntranceDone,
@@ -986,7 +1003,6 @@ private fun MusicBoxApp(
                                 showPlayer = true
                             },
                             onTogglePlay = playerVm::togglePlay,
-                            lyricLine = currentLineText,
                         )
                     }
                 }
@@ -998,8 +1014,19 @@ private fun MusicBoxApp(
                         showPlaylists = false
                         showHistory = false
                         showDownloads = false
-                        tab = next
+                        tabsCompact = false
+                        if (next == tab) {
+                            // iOS 的标签栏行为：再次点当前标签回到顶部
+                            when (next) {
+                                MainTab.HOME -> scope.launch { homeScroll.animateScrollTo(0) }
+                                MainTab.MINE -> scope.launch { mineScroll.animateScrollTo(0) }
+                                MainTab.SEARCH -> Unit
+                            }
+                        } else {
+                            tab = next
+                        }
                     },
+                    compact = tabsCompact,
                 )
             }
 
@@ -1061,10 +1088,8 @@ private fun MusicBoxApp(
         },
         onSelectQueueItem = playerVm::selectQueueItem,
         onOpenStyleSwitcher = {},
-        onSelectStyle = { style ->
-            container.settings.setPlayerStyle(style)
-            scope.launch { snackbarHostState.showSnackbar("已切换到${style.label}") }
-        },
+        // 播放页会立刻换成新样式，再弹一条「已切换」既重复、又会压住进度条
+        onSelectStyle = container.settings::setPlayerStyle,
         onNotify = { text -> scope.launch { snackbarHostState.showSnackbar(text) } },
         onArtworkLoaded = { container.artworkTheme.update(it) },
         // 倍速：立即生效并写回偏好，播放服务重建后按同一值恢复
@@ -1213,72 +1238,6 @@ private fun MusicBoxApp(
         )
     }
 
-    // 首页左上角菜单（Melodia 式全屏菜单页）：盖在底栏与迷你条之上
-    AnimatedVisibility(visible = showHomeMenu, enter = OverlayEnter, exit = OverlayExit) {
-        BackHandler { showHomeMenu = false }
-        GlassOverlay(
-            background = backgroundSpec,
-            artworkUrl = playState.artworkUrl,
-        ) { overlayModifier ->
-            HomeMenuScreen(
-                isLoggedIn = session.isLoggedIn,
-                onBack = { showHomeMenu = false },
-                onOpenLiked = {
-                    showHomeMenu = false
-                    if (session.isLoggedIn) {
-                        homeVm.openDetail(
-                            PlaylistTarget(
-                                title = "我喜欢的音乐",
-                                coverUrl = homeState.liked?.coverUrl,
-                                subtitle = homeState.liked?.let { "${it.trackCount} 首 · 网易云同步" }
-                                    ?: "网易云同步",
-                                playlistId = homeState.liked?.id,
-                                isLiked = true,
-                            ),
-                        )
-                    } else {
-                        showLogin = true
-                    }
-                },
-                onOpenHistory = {
-                    showHomeMenu = false
-                    showHistory = true
-                },
-                onOpenDownloads = {
-                    showHomeMenu = false
-                    showDownloads = true
-                },
-                onOpenPlaylists = {
-                    showHomeMenu = false
-                    if (session.isLoggedIn) showPlaylists = true else showLogin = true
-                },
-                onOpenDaily = {
-                    showHomeMenu = false
-                    homeVm.openDetail(
-                        PlaylistTarget(
-                            title = "每日推荐",
-                            coverUrl = homeState.daily.firstOrNull()?.coverUrl,
-                            subtitle = "${homeState.daily.size} 首",
-                        ),
-                    )
-                },
-                onOpenFm = {
-                    showHomeMenu = false
-                    homeVm.playFm()
-                },
-                onOpenSettings = {
-                    showHomeMenu = false
-                    showSettings = true
-                },
-                onLogin = {
-                    showHomeMenu = false
-                    showLogin = true
-                },
-                modifier = overlayModifier,
-            )
-        }
-    }
-
     AnimatedVisibility(visible = showLogin, enter = OverlayEnter, exit = OverlayExit) {
         // 系统返回键回到上一页，而不是直接退出应用
         BackHandler { loginVm.reset(); showLogin = false }
@@ -1305,7 +1264,6 @@ private fun MusicBoxApp(
             showRomaji = showRomajiPref,
             lyricStyle = lyricStylePref,
             lyricFontSp = lyricFontSpPref,
-            playerStyle = playerStylePref,
             fallbackBaseUrl = fallbackUrl,
             freeSourceEnabled = freeSourceEnabled,
             smartTransition = smartTransition,
@@ -1331,7 +1289,6 @@ private fun MusicBoxApp(
             onToggleRomaji = container.settings::setShowRomaji,
             onLyricStyle = container.settings::setLyricStyle,
             onLyricFontSp = container.settings::setLyricFontSp,
-            onPlayerStyle = container.settings::setPlayerStyle,
             onSaveFallbackUrl = container.settings::setFallbackBaseUrl,
             onFreeSourceEnabled = { enabled ->
                 container.settings.setFreeSourceEnabled(enabled)
@@ -1466,9 +1423,9 @@ private fun MusicBoxApp(
         TopToastHost(
             state = snackbarHostState,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = overlayBottomPadding)
-                .padding(horizontal = 24.dp),
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 8.dp, start = 24.dp, end = 24.dp),
         )
     }
 }

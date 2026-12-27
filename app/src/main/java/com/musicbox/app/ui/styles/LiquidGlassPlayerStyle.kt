@@ -110,9 +110,9 @@ fun LiquidGlassPlayerStyle(
                         contentAlignment = Alignment.Center,
                     ) {
                         // 扣掉标题、歌词胶囊与间距后按剩余高度收敛，小屏也不会溢出
-                        val coverSize = (maxWidth * 0.74f)
-                            .coerceAtMost(maxHeight - 150.dp)
-                            .coerceAtMost(330.dp)
+                        val coverSize = (maxWidth * 0.86f)
+                            .coerceAtMost(maxHeight - 160.dp)
+                            .coerceAtMost(368.dp)
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             PlayerArtwork(

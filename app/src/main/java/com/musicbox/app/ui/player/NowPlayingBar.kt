@@ -1,14 +1,8 @@
 package com.musicbox.app.ui.player
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -18,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,12 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.musicbox.app.player.PositionSource
 import com.musicbox.app.ui.components.MusicIcons
 import com.musicbox.app.ui.components.liquidglass.LocalGlassBackdrop
@@ -44,10 +39,8 @@ import com.musicbox.app.ui.theme.THUMB_EDGE_PX
 /**
  * 底部迷你播放条（悬浮玻璃胶囊）。
  *
- * 与旧版的区别：
- * - 整条改为圆角胶囊并四周留白，玻璃边缘的折射/高光可见；
- * - 播放键改用 [MusicIcons] 线性图标，不再用 `▶` / `⏸` 字形；
- * - 进度线由逐帧时钟驱动、只在 Canvas 的 draw 阶段读取位置，滑动时不再触发重组。
+ * iOS 26/27 的迷你播放器只保留「封面 + 歌名 + 歌手 + 播放键 + 一条细进度线」。
+ * 以前这里还有第三行实时歌词，46dp 封面高度塞三行字既挤又和播放页重复，已移除。
  */
 @Composable
 internal fun NowPlayingBar(
@@ -56,24 +49,33 @@ internal fun NowPlayingBar(
     onExpand: () -> Unit,
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
-    lyricLine: String = "",
 ) {
     if (!state.hasCurrent) return
 
-    // 按压反馈：clickable 与玻璃共用同一交互源，按下时整体 0.98 缩放、折射 +20%、高光 +10%
     val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(26.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .liquidGlass(
                 backdrop = LocalGlassBackdrop.current,
-                shape = RoundedCornerShape(24.dp),
-                blurRadius = 6.dp,
-                // 纯白 8% 在浅色页面底部会完全融进背景，条子看起来像悬空的文字。
-                // 用带一点紫灰的 surfaceVariant 做底，任何背景上都有一层可辨认的玻璃。
-                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+                shape = shape,
+                blurRadius = 8.dp,
+                // 纯白 8% 在浅色页面底部会完全融进背景，用带一点冷灰的 surfaceVariant 做底
+                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.46f),
                 interactionSource = interactionSource,
+            )
+            .border(
+                width = 0.5.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.04f),
+                        Color.Black.copy(alpha = 0.10f),
+                    ),
+                ),
+                shape = shape,
             ),
     ) {
         Column(
@@ -86,19 +88,21 @@ internal fun NowPlayingBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 8.dp, top = 9.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ArtworkImage(
                     url = state.artworkUrl,
-                    modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(10.dp),
                     maxEdgePx = THUMB_EDGE_PX,
                 )
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
                         text = state.title.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -107,33 +111,27 @@ internal fun NowPlayingBar(
                             append(state.artist.orEmpty())
                             if (state.isTrial) append(" · 试听片段")
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
-                    // 当前歌词行：始终占据一行高度，换行时原地交叉淡化，不做上下滚动
-                    AnimatedContent(
-                        targetState = lyricLine,
-                        transitionSpec = {
-                            fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(140, easing = FastOutLinearInEasing))
-                        },
-                        contentAlignment = Alignment.CenterStart,
-                        label = "miniLyric",
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { text ->
-                        Text(
-                            // 空行渲染单个空格占位，视觉上为空白且高度稳定
-                            text = text.ifEmpty { " " },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-                PlayPauseButton(isPlaying = state.isPlaying, onClick = onTogglePlay)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(Color.Transparent, RoundedCornerShape(50))
+                        .clickable(onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) MusicIcons.Pause else MusicIcons.Play,
+                        contentDescription = if (state.isPlaying) "暂停" else "播放",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
 
             MiniProgress(
@@ -144,26 +142,6 @@ internal fun NowPlayingBar(
                     .padding(start = 16.dp, end = 16.dp, bottom = 9.dp),
             )
         }
-    }
-}
-
-/** 播放/暂停圆形按钮：主题色淡底 + 线性图标。 */
-@Composable
-private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = if (isPlaying) MusicIcons.Pause else MusicIcons.Play,
-            contentDescription = if (isPlaying) "暂停" else "播放",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }
 

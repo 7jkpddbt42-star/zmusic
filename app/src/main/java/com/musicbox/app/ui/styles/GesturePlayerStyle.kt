@@ -198,7 +198,7 @@ fun GesturePlayerStyle(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.82f)
+                            .fillMaxWidth(0.90f)
                             .aspectRatio(1f)
                             .then(coverGestures),
                     ) {

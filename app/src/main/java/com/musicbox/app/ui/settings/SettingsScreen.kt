@@ -59,7 +59,6 @@ import com.musicbox.app.data.AudioQuality
 import com.musicbox.app.data.BackgroundBlur
 import com.musicbox.app.data.BackgroundSpec
 import com.musicbox.app.data.LyricStyle
-import com.musicbox.app.data.PlayerStyle
 import com.musicbox.app.player.SongDiskCache
 import com.musicbox.app.ui.components.MusicIcons
 import com.musicbox.app.ui.components.liquidglass.GlassAmbientBackdrop
@@ -110,7 +109,6 @@ fun SettingsScreen(
     showRomaji: Boolean,
     lyricStyle: LyricStyle,
     lyricFontSp: Int,
-    playerStyle: PlayerStyle,
     fallbackBaseUrl: String,
     freeSourceEnabled: Boolean,
     smartTransition: Boolean,
@@ -133,7 +131,6 @@ fun SettingsScreen(
     onToggleRomaji: (Boolean) -> Unit,
     onLyricStyle: (LyricStyle) -> Unit,
     onLyricFontSp: (Int) -> Unit,
-    onPlayerStyle: (PlayerStyle) -> Unit,
     onSaveFallbackUrl: (String) -> Unit,
     onFreeSourceEnabled: (Boolean) -> Unit,
     onSmartTransition: (Boolean) -> Unit,
@@ -278,16 +275,19 @@ fun SettingsScreen(
                     )
                 }
 
-                Text(
-                    "固定色",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                PaletteRow(
-                    selectedArgb = themeSpec.fixedSeedArgb,
-                    onSelect = onFixedSeedArgb,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                // 只在取色来源为「固定色」时展示色板：否则点了也没有任何视觉反馈
+                if (themeSpec.seedSource == SeedSource.Fixed) {
+                    Text(
+                        "固定色",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    PaletteRow(
+                        selectedArgb = themeSpec.fixedSeedArgb,
+                        onSelect = onFixedSeedArgb,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -329,17 +329,19 @@ fun SettingsScreen(
                                 onPlayerSeedSource(SeedSource.Fixed)
                             }
                         }
-                        Text(
-                            "播放页固定色",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        PaletteRow(
-                            selectedArgb = themeSpec.playerFixedSeedArgb,
-                            onSelect = onPlayerFixedSeedArgb,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
+                        if (themeSpec.playerSeedSource == SeedSource.Fixed) {
+                            Text(
+                                "播放页固定色",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            PaletteRow(
+                                selectedArgb = themeSpec.playerFixedSeedArgb,
+                                onSelect = onPlayerFixedSeedArgb,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -494,27 +496,6 @@ fun SettingsScreen(
                 }
             }
 
-            
-            SettingsGroup(title = "播放页") {
-                Text(
-                    "播放页风格",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    PlayerStyle.values().toList().chunked(3).forEach { row ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            row.forEach { style ->
-                                ChoiceChip(style.label, playerStyle == style) {
-                                    onPlayerStyle(style)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            
             SettingsGroup(title = "桌面歌词") {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),

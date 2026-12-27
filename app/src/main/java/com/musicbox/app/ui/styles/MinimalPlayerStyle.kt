@@ -83,7 +83,7 @@ fun MinimalPlayerStyle(
                 PlayerArtwork(
                     artworkUrl = state.artworkUrl,
                     onArtworkLoaded = actions.onArtworkLoaded,
-                    modifier = Modifier.fillMaxWidth(0.86f).aspectRatio(1f),
+                    modifier = Modifier.fillMaxWidth(0.96f).aspectRatio(1f),
                     shape = RoundedCornerShape(28.dp),
                     showHalo = false,
                     elevation = 0.dp,

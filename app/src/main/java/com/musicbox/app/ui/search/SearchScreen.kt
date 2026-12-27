@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicbox.app.model.Song
 import com.musicbox.app.ui.components.Entrance
+import com.musicbox.app.ui.components.GlassPanel
 import com.musicbox.app.ui.components.MusicIcons
 import com.musicbox.app.ui.player.formatTime
 import com.musicbox.app.ui.theme.ArtworkImage
@@ -89,12 +91,23 @@ fun SearchScreen(
             .imePadding(),
     ) {
         Entrance(index = 0, animate = animateEntrance) {
-            SearchBarRow(
-                query = state.query,
-                onQueryChange = onQueryChange,
-                onClear = { onQueryChange("") },
-                onSubmit = submit,
-            )
+            Column {
+                Text(
+                    text = "搜索",
+                    fontSize = 34.sp,
+                    lineHeight = 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 20.dp, top = 8.dp),
+                )
+                SearchBarRow(
+                    query = state.query,
+                    onQueryChange = onQueryChange,
+                    onClear = { onQueryChange("") },
+                    onSubmit = submit,
+                )
+            }
         }
 
         Entrance(index = 1, modifier = Modifier.weight(1f), animate = animateEntrance) {
@@ -127,7 +140,12 @@ fun SearchScreen(
     }
 }
 
-/** 顶部搜索行：圆角灰底输入框 + 右侧「搜索」。 */
+/**
+ * 顶部搜索框：iOS 式胶囊玻璃输入框。
+ *
+ * 不再在右侧放「搜索」文字按钮——键盘上的搜索键已经承担提交，
+ * 两个入口重复且会把输入框挤窄。
+ */
 @Composable
 private fun SearchBarRow(
     query: String,
@@ -136,75 +154,62 @@ private fun SearchBarRow(
     onSubmit: () -> Unit,
 ) {
     val primary = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
+            .padding(horizontal = 20.dp)
+            .padding(top = 10.dp, bottom = 12.dp)
+            .height(44.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
+            .border(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                shape = shape,
+            )
+            .padding(start = 13.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(38.dp)
-                .clip(RoundedCornerShape(19.dp))
-                // 与首页搜索栏同一套底色：浅色胶囊 + 极细描边，在彩色背景上边界清晰
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f))
-                .border(
-                    width = 0.5.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-                    shape = RoundedCornerShape(19.dp),
-                )
-                .padding(start = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = MusicIcons.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "搜索歌曲、歌手、专辑",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                    modifier = Modifier.fillMaxWidth(),
+        Icon(
+            imageVector = MusicIcons.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(9.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "歌曲、歌手、专辑",
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 )
             }
-            if (query.isNotEmpty()) {
-                IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        imageVector = MusicIcons.Close,
-                        contentDescription = "清空",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = onClear, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = MusicIcons.Close,
+                    contentDescription = "清空",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
-        Text(
-            text = "搜索",
-            fontSize = 14.sp,
-            color = primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onSubmit)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
     }
 }
 
@@ -225,7 +230,7 @@ private fun SearchIdle(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -249,7 +254,7 @@ private fun SearchIdle(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 20.dp)
                     .padding(top = 4.dp),
             ) {
                 history.take(6).forEach { keyword ->
@@ -262,26 +267,35 @@ private fun SearchIdle(
             text = "热门搜索",
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 2.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 8.dp),
         )
 
-        // 网易云式两列榜单：序号 + 关键词，前三名序号用主题色
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            HotKeywords.chunked(2).forEachIndexed { rowIndex, row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = if (rowIndex == 0) 0.dp else 2.dp),
-                ) {
-                    row.forEachIndexed { columnIndex, keyword ->
-                        HotKeywordRow(
-                            rank = rowIndex * 2 + columnIndex + 1,
-                            keyword = keyword,
-                            onQuickSearch = onQuickSearch,
-                            modifier = Modifier.weight(1f),
+        // 两列榜单放进一张 iOS 分组玻璃卡：序号 + 关键词，前三名序号用主题色
+        GlassPanel(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(22.dp),
+            tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                HotKeywords.chunked(2).forEachIndexed { rowIndex, row ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        row.forEachIndexed { columnIndex, keyword ->
+                            HotKeywordRow(
+                                rank = rowIndex * 2 + columnIndex + 1,
+                                keyword = keyword,
+                                onQuickSearch = onQuickSearch,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (row.size < 2) Spacer(modifier = Modifier.weight(1f))
+                    }
+                    if (rowIndex < HotKeywords.chunked(2).lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(horizontal = 14.dp),
                         )
                     }
-                    if (row.size < 2) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }

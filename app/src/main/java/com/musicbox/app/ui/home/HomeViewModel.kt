@@ -154,17 +154,25 @@ class HomeViewModel(
                 statsFetchedFor = s.musicU
             }
 
+            // 先留下上一份状态：某个接口失败时用它兜底，避免整页内容一起消失。
+            val previous = _state.value
             val cacheKey = s.musicU.orEmpty()
-            val daily = if (!forceDaily && dailyCacheFor == cacheKey && dailyCache.isNotEmpty()) {
+            val cachedDaily = if (!forceDaily && dailyCacheFor == cacheKey && dailyCache.isNotEmpty()) {
                 dailyCache
             } else {
-                personalApi.dailyRecommendations().getOrElse { e ->
-                    _state.update { it.copy(loading = false, error = e.toUserMessage()) }
-                    return@launch
-                }.also {
-                    dailyCacheFor = cacheKey
-                    dailyCache = it
-                }
+                null
+            }
+            // 每日推荐失败不再 return@launch：新碟 / 推荐歌单 / 排行榜都是公开接口，
+            // 以前一个接口抖动会让整页只剩错误提示，现在其余区块照常加载。
+            val dailyResult = if (cachedDaily != null) {
+                Result.success(cachedDaily)
+            } else {
+                personalApi.dailyRecommendations()
+            }
+            val daily = dailyResult.getOrElse { previous.daily }
+            if (daily.isNotEmpty()) {
+                dailyCacheFor = cacheKey
+                dailyCache = daily
             }
 
             // 公开发现数据与个人歌单并行请求：新碟上架 / 推荐歌单失败不拖垮首页主体，
@@ -173,8 +181,9 @@ class HomeViewModel(
             val recommendJob = async { personalApi.recommendPlaylists() }
             val toplistJob = async { personalApi.toplists() }
 
-            var liked: PlaylistSummary? = null
-            var playlists: List<PlaylistSummary> = emptyList()
+            // 拉取失败时保留上一次的歌单，账号页不会因为一次网络抖动变空
+            var liked: PlaylistSummary? = previous.liked
+            var playlists: List<PlaylistSummary> = previous.playlists
             if (s.isLoggedIn && s.userId > 0) {
                 personalApi.userPlaylists(s.userId)
                     .onSuccess { all ->
@@ -191,11 +200,14 @@ class HomeViewModel(
                     }
             }
 
-            val previous = _state.value
             val newAlbums = albumsJob.await().getOrNull() ?: previous.newAlbums
             val recommendPlaylists = recommendJob.await().getOrNull() ?: previous.recommendPlaylists
             val toplists = toplistJob.await().getOrNull() ?: previous.toplists
 
+            // 只有「一个区块都没有」时才把每日推荐的失败抛给首页错误态；
+            // 有任意内容（含上一份缓存）就静默降级，不让一条错误提示盖住整页。
+            val hasContent = daily.isNotEmpty() || newAlbums.isNotEmpty() ||
+                recommendPlaylists.isNotEmpty() || toplists.isNotEmpty() || playlists.isNotEmpty()
             _state.value = HomeUiState(
                 loading = false,
                 daily = daily,
@@ -204,7 +216,7 @@ class HomeViewModel(
                 newAlbums = newAlbums,
                 recommendPlaylists = recommendPlaylists,
                 toplists = toplists,
-                error = null,
+                error = if (hasContent) null else dailyResult.exceptionOrNull()?.toUserMessage(),
             )
 
             // 喜欢状态：登录后拉一次「我喜欢的音乐」曲目，写进本机仓库供心形与通知栏共用。

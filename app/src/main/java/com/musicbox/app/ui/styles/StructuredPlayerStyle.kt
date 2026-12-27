@@ -87,7 +87,7 @@ fun StructuredPlayerStyle(
                 PlayerArtwork(
                     artworkUrl = state.artworkUrl,
                     onArtworkLoaded = actions.onArtworkLoaded,
-                    modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f),
+                    modifier = Modifier.fillMaxWidth(0.78f).aspectRatio(1f),
                     shape = RoundedCornerShape(18.dp),
                     showHalo = false,
                     elevation = 16.dp,
